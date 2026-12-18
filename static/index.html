@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map Diff Tool</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23f07a1e'/%3E%3Cpath d='M4 5h8M4 8h5M4 11h8' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand-wrap">
+    <span class="brand">Map Diff Tool</span>
+    <span class="muted">Compare, validate and prepare warehouse map changes</span>
+  </div>
+  <div class="top-right">
+    <span class="env" id="envPill" title="Butler server that replace_barcodes will change">Target: not set</span>
+    <span class="muted small" id="version"></span>
+    <button class="ghost" id="themeBtn" title="Toggle light/dark theme">◐</button>
+  </div>
+</header>
+
+<main>
+  <div class="restore hidden" id="restoreBar">
+    <span id="restoreText"></span>
+    <button id="restoreBtn">Restore</button><button class="ghost" id="restoreDismiss">Dismiss</button>
+  </div>
+
+  <!-- inputs -->
+  <section class="box">
+    <div class="cap">Maps</div>
+    <div class="panels">
+      <div class="panel" id="panelCur">
+        <div class="panel-head"><b>Current map</b> <span class="muted small">system map · first / "old"</span>
+          <button class="ghost small right" id="clearCur" title="Clear">✕</button></div>
+        <label class="drop" id="dropCur">
+          <input type="file" id="curFile" accept=".json,application/json" hidden>
+          <span>Drop JSON here or <u>browse</u></span>
+        </label>
+        <div class="fetch">
+          <input type="text" id="fetchIp" placeholder="or fetch from butler IP, e.g. 172.29.20.253">
+          <select id="floorMode" title="Which butler API to read the current map from. Uploaded files of any format are detected automatically.">
+            <option value="multi">Floor-wise map · /api/v2/gridinfo/multifloor (recommended)</option>
+            <option value="single">Flat map · /api/map/all?details=true</option>
+          </select>
+          <button id="fetchBtn">Fetch</button>
+        </div>
+        <div class="fstatus" id="curStatus">No file loaded</div>
+      </div>
+      <div class="panel" id="panelNew">
+        <div class="panel-head"><b>New map</b> <span class="muted small">proposed map to curl · second / "new"</span>
+          <button class="ghost small right" id="clearNew" title="Clear">✕</button></div>
+        <label class="drop" id="dropNew">
+          <input type="file" id="newFile" accept=".json,application/json" hidden>
+          <span>Drop JSON here or <u>browse</u></span>
+        </label>
+        <div class="fstatus" id="newStatus">No file loaded</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- options -->
+  <section class="box">
+    <div class="cap">Comparison</div>
+    <div class="opts">
+      <div class="opt">
+        <span class="opt-l" title="How records are matched between the two maps">Match records by</span>
+        <label><input type="radio" name="match" value="coordinate" checked> Coordinate <span class="muted small">(grid cell, like the original scripts)</span></label>
+        <label><input type="radio" name="match" value="barcode"> Barcode <span class="muted small">(shows barcodes that moved between cells)</span></label>
+      </div>
+      <div class="opt">
+        <label title="botid = bot on the cell, store_status = rack/MSU stored. Live state, not layout.">
+          <input type="checkbox" id="incRuntime"> Count runtime fields <code>botid</code>, <code>store_status</code> as changes</label>
+      </div>
+      <div class="opt">
+        <span class="opt-l">Fields compared</span>
+        <div class="chips" id="fieldChips"><span class="muted small">Load a map to see its fields. Untick a field to ignore it.</span></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="compareBtn" disabled>Compare</button>
+      <button class="ghost" id="resetBtn">Reset</button>
+      <span class="spinner hidden" id="spin"></span>
+      <span class="muted small" id="cmpStatus"></span>
+    </div>
+  </section>
+
+  <!-- summary -->
+  <section class="box hidden" id="summaryBox">
+    <div class="cap">Summary <span class="muted small" id="stamp"></span></div>
+    <div class="cards" id="cards"></div>
+    <div class="chips" id="catChips"></div>
+    <div id="warnings"></div>
+  </section>
+
+  <!-- explorer -->
+  <section class="box hidden" id="explorerBox">
+    <div class="cap">Difference explorer · <span id="explorerWhat">barcode changes</span></div>
+    <div class="toolbar">
+      <input type="text" id="q" placeholder="Search coordinate or barcode…">
+      <select id="fFloor"></select>
+      <select id="sortBy"><option value="coord">Sort: coordinate</option><option value="barcode">Sort: barcode</option>
+        <option value="nfields">Sort: most fields changed</option></select>
+    </div>
+    <div class="toolbar">
+      <span class="muted small" id="selInfo">0 selected</span>
+      <button class="small" id="selAll">Select all filtered</button>
+      <button class="small ghost" id="selNone">Clear selection</button>
+      <button class="small" id="copySel">Copy selected</button>
+      <button class="small" id="csvOut">Export CSV</button>
+      <button class="small" id="jsonOut">Export JSON</button>
+      <span class="muted small right" id="rowInfo"></span>
+    </div>
+    <div class="tablewrap"><table id="grid"></table></div>
+    <div class="empty hidden" id="gridEmpty"></div>
+    <div class="pager" id="pager"></div>
+  </section>
+
+  <!-- barcode replacement -->
+  <section class="box hidden" id="replaceBox">
+    <div class="cap">Barcode replacements <span class="muted small" id="bcCounts"></span></div>
+    <p class="muted small">Replace changed barcodes on the live system <b>before</b> curling, so PPS, chargers, racks and bots on the old barcodes are kept. Order is safe: rows marked "after X" wait for X.</p>
+    <div class="target">
+      <label for="targetIp">Replace on butler <b>(which setup?)</b></label>
+      <input type="text" id="targetIp" placeholder="Butler server IP">
+      <input type="text" id="targetName" placeholder="Setup name, e.g. qa4-inc14test">
+    </div>
+    <div class="toolbar">
+      <select id="bcFilter"><option value="all">All</option><option value="ready">Ready</option>
+        <option value="attention">Need a decision</option><option value="done">Replaced</option></select>
+      <button class="small" id="entBtn" title="Read-only lookup in charger, PPS and elevator APIs">Check what sits on them</button>
+      <button class="small" id="copyPayload">Copy payload</button>
+      <button class="small danger" id="replaceAll">Replace all in order</button>
+    </div>
+    <div class="progress hidden" id="progress"><div class="bar" id="bar"></div><span id="progressText"></span></div>
+    <div class="tablewrap"><table id="bcTable"></table></div>
+    <div class="empty hidden" id="bcEmpty">No barcode changes. Nothing to replace before curling.</div>
+  </section>
+
+  <!-- report -->
+  <section class="box hidden" id="reportBox">
+    <div class="cap">Report &amp; originals</div>
+    <div class="toolbar">
+      <button id="reportJson">Download change report (JSON)</button>
+      <button id="reportCsv">Download change report (CSV)</button>
+      <button class="ghost" id="origCur">Download original current map</button>
+      <button class="ghost" id="origNew">Download original new map</button>
+    </div>
+    <p class="muted small">The tool never edits your map files. The map curl itself stays a manual step (see checklist).</p>
+  </section>
+
+  <!-- checklist -->
+  <details class="box" id="checkBox">
+    <summary><span class="cap inline">Map curl checklist</span> <span class="muted small" id="checkPct"></span></summary>
+    <div class="progress slim"><div class="bar" id="checkBar"></div></div>
+    <ol id="steps"></ol>
+    <div class="cmdrow">
+      <pre class="cmd" id="curlCmd">curl -i -g -H"Content-type: application/json" -d@/home/gor/map.json -XPOST http://&lt;BUTLER_IP&gt;:8181/api/map/</pre>
+      <button class="small" id="copyCurl">Copy</button>
+    </div>
+  </details>
+</main>
+
+<aside class="drawer hidden" id="drawer">
+  <div class="drawer-head"><b id="dTitle"></b><button class="ghost" id="dClose">✕</button></div>
+  <div class="drawer-body" id="dBody"></div>
+</aside>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
