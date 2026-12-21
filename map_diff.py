@@ -237,7 +237,7 @@ def _plan_barcode_replacements(rows, cur, new):
     return order
 
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 _EMPTY = ("None", "", "null", "undefined")
 
 

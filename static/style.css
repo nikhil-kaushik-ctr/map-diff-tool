@@ -176,3 +176,21 @@ pre.cmd { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--
   .brand { font-size: 21px; }
   .brand-wrap .muted { display: inline; }
 }
+
+/* data sanity */
+.sn-cards { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 720px) { .sn-cards { grid-template-columns: repeat(2, 1fr); } }
+.card.ok .n { color: var(--add); }
+#snTable tr.click { cursor: pointer; } #snTable tr.click:hover td { background: var(--hl); }
+#snBase { margin: -2px 0 8px; }
+
+/* keep wide tables inside their scroll box on narrow screens */
+main { grid-template-columns: minmax(0, 1fr); }
+main > .box { min-width: 0; }
+.panel { min-width: 0; }
+.fetch select, .fetch input, .target input { max-width: 100%; min-width: 0; }
+@media (max-width: 820px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+.req { color: var(--rem); font-weight: 700; }
+input.invalid { border-color: var(--rem) !important; outline: 1px solid var(--rem); }
+.field-err { color: var(--rem); font-size: 12px; }
+#snIp { width: 260px; }

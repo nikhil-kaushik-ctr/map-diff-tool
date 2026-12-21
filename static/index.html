@@ -137,6 +137,35 @@
     <div class="empty hidden" id="bcEmpty">No barcode changes. Nothing to replace before curling.</div>
   </section>
 
+  <!-- data sanity -->
+  <section class="box" id="sanityBox">
+    <div class="cap">Data sanity check <span class="muted small" id="snStamp"></span></div>
+    <p class="muted small">Read-only: runs <code>GET /api/mhs/check_sanity</code> (bootup + always checks) and reads the check list from
+      <code>/api/mhs/sanity_checks/all</code>. Run once before the curl as a baseline and again after it to spot new failures.</p>
+    <div class="target">
+      <label for="snIp">Butler IP <span class="req" title="Required">*</span></label>
+      <input type="text" id="snIp" required aria-required="true" autocomplete="off" placeholder="Butler server IP, e.g. 172.29.20.253">
+      <button class="primary" id="snRun">Run sanity check</button>
+      <span class="spinner hidden" id="snSpin"></span>
+      <span class="field-err hidden" id="snIpErr">Butler IP is required (an IP or hostname, optionally with :port).</span>
+    </div>
+    <div id="snOut" class="hidden">
+      <div class="cards sn-cards" id="snCards"></div>
+      <div id="snBase" class="muted small"></div>
+      <div class="toolbar">
+        <select id="snFilter"><option value="problems">Errors &amp; warnings</option><option value="all">All checks</option>
+          <option value="changed">Changed vs baseline</option></select>
+        <input type="text" id="snQ" placeholder="Search check or module…">
+        <button class="small" id="snSetBase" title="Keep this run to compare later runs against">Use this run as baseline</button>
+        <button class="small ghost" id="snClearBase">Clear baseline</button>
+        <button class="small" id="snJson">Download result (JSON)</button>
+      </div>
+      <div class="tablewrap"><table id="snTable"></table></div>
+      <div class="empty hidden" id="snEmpty"></div>
+      <div class="muted small" id="snNotRun" style="margin-top:6px"></div>
+    </div>
+  </section>
+
   <!-- report -->
   <section class="box hidden" id="reportBox">
     <div class="cap">Report &amp; originals</div>

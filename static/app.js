@@ -514,6 +514,7 @@ const STEPS = [
   "Re-curl sector JSON after the map curl",
   "Revert the port changes and restart butler_server",
   "Disable maintenance mode; check initial_distance_cost (< 10k)",
+  "Data sanity: baseline before the curl, re-run after it; no new errors",
 ];
 function renderSteps() {
   const saved = store.get("mapCurlSteps", {});
@@ -531,3 +532,94 @@ $("copyCurl").onclick = async () => {
   const cmd = `curl -i -g -H"Content-type: application/json" -d@/home/gor/map.json -XPOST http://${ip.includes(":") ? ip : ip + ":8181"}/api/map/`;
   try { await navigator.clipboard.writeText(cmd); toast("Curl command copied (run it manually, in maintenance mode)", "ok"); } catch (e) { toast("Clipboard blocked", "err"); }
 };
+
+// ---------------- data sanity (read-only) ----------------
+// Results: error check failing -> status false, details = records; warning check -> status true, details = [count].
+const SN = { run: null };
+const snKey = (ip) => `sanityBaseline:${ip}`;
+
+function snRows(run) {
+  const cfg = {}; (run.config || []).forEach((c) => (cfg[c.function_name] = c));
+  return Object.entries(run.result.details || {}).map(([name, v]) => {
+    const c = cfg[name] || {}, det = Array.isArray(v.details) ? v.details : [];
+    let state = "pass", count = 0;
+    if (v.status === false) { state = "error"; count = det.length; }
+    else if (det.length) { state = "warning"; count = typeof det[0] === "number" ? det[0] : det.length; }
+    return { name, state, count, details: det, type: c.type || "?", execution: c.execution || "?", module: c.module_name || "", id: c.sanity_id };
+  });
+}
+function snCompare(rows, base) {
+  if (!base) return {};
+  const prev = {}; snRows(base).forEach((r) => (prev[r.name] = r));
+  const out = {};
+  rows.forEach((r) => {
+    const p = prev[r.name];
+    if (!p) out[r.name] = "new check";
+    else if (p.state !== r.state) out[r.name] = `${p.state} → ${r.state}`;
+    else if (p.count !== r.count) out[r.name] = `count ${p.count} → ${r.count}`;
+  });
+  return out;
+}
+async function snRun() {
+  const ip = $("snIp").value.trim();
+  const bad = !IP_RE.test(ip);
+  $("snIp").classList.toggle("invalid", bad); $("snIpErr").classList.toggle("hidden", !bad);
+  if (bad) { $("snIp").focus(); return; }
+  if (!confirm(`Are you sure you want to run the data sanity check on butler ${ip}?`)) return toast("Sanity check cancelled");
+  $("snRun").disabled = true; $("snSpin").classList.remove("hidden");
+  try {
+    const r = await api("/api/sanity", { butler: ip });
+    SN.run = { ...r, ip, at: new Date().toISOString() };
+    if (r.config_error) toast(`Check list not available (${r.config_error}); types shown as ?`, "err", 6000);
+    renderSanity();
+    const rows = snRows(SN.run), e = rows.filter((x) => x.state === "error").length;
+    toast(e ? `Sanity: ${e} check(s) failing on ${ip}` : `Sanity passed on ${ip}`, e ? "err" : "ok", 6000);
+  } catch (e) { toast(`Sanity check failed: ${e.message}`, "err", 7000); }
+  finally { $("snRun").disabled = false; $("snSpin").classList.add("hidden"); }
+}
+function renderSanity() {
+  const run = SN.run; if (!run) return;
+  $("snOut").classList.remove("hidden");
+  const rows = snRows(run), base = store.get(snKey(run.ip), null), diff = snCompare(rows, base);
+  const n = (s) => rows.filter((r) => r.state === s).length, errs = n("error");
+  $("snStamp").textContent = `· ${run.ip} · ${new Date(run.at).toLocaleString()} · ${(run.duration_ms / 1000).toFixed(1)} s`;
+  const card = (v, l, cls) => `<div class="card ${cls}"><div class="n">${v}</div><div class="l">${l}</div></div>`;
+  $("snCards").innerHTML = card(errs ? "FAIL" : "PASS", "Overall", errs ? "rem" : "ok") + card(rows.length, "Checks run", "") +
+    card(errs, "Errors", errs ? "rem" : "same") + card(n("warning"), "Warnings", n("warning") ? "mod" : "same") + card(n("pass"), "Passed", "ok");
+  $("snBase").innerHTML = base
+    ? `Baseline: ${esc(new Date(base.at).toLocaleString())}. ${Object.keys(diff).length ? `<b>${Object.keys(diff).length} check(s) changed since then.</b>` : "No change since the baseline."}`
+    : "No baseline for this butler yet. Use this run as the baseline before the curl.";
+  const f = $("snFilter").value, q = $("snQ").value.trim().toLowerCase(), order = { error: 0, warning: 1, pass: 2 };
+  const shown = rows.filter((r) => (f === "all" || (f === "problems" && r.state !== "pass") || (f === "changed" && diff[r.name])) &&
+    (!q || r.name.toLowerCase().includes(q) || r.module.toLowerCase().includes(q)))
+    .sort((a, b) => order[a.state] - order[b.state] || !!diff[b.name] - !!diff[a.name] || a.name.localeCompare(b.name));
+  const badge = { error: "bad", warning: "warn", pass: "ok" };
+  $("snTable").innerHTML = shown.length ? `<thead><tr><th>Status</th><th>Check</th><th>Type</th><th>Runs on</th><th>Module</th><th>Count</th><th>vs baseline</th></tr></thead><tbody>` +
+    shown.map((r) => `<tr class="${r.state === "error" && r.details.length ? "click" : ""}" data-n="${esc(r.name)}">
+      <td><span class="badge ${badge[r.state]}">${r.state.toUpperCase()}</span></td><td class="mono">${esc(r.name)}</td><td>${esc(r.type)}</td>
+      <td>${esc(r.execution)}</td><td class="mono small">${esc(r.module)}</td><td class="mono">${r.state === "pass" ? "—" : r.count}</td>
+      <td>${diff[r.name] ? `<span class="badge warn">${esc(diff[r.name])}</span>` : ""}</td></tr>`).join("") + "</tbody>" : "";
+  $("snEmpty").classList.toggle("hidden", !!shown.length);
+  $("snEmpty").textContent = f === "problems" ? "No errors or warnings." : f === "changed" ? "Nothing changed vs the baseline." : "No checks match.";
+  $("snTable").querySelectorAll("tr.click").forEach((tr) => (tr.onclick = () => snInspect(tr.dataset.n)));
+  const ran = new Set(rows.map((r) => r.name)), notRun = (run.config || []).filter((c) => !ran.has(c.function_name));
+  const off = notRun.filter((c) => !c.apply), periodic = notRun.filter((c) => c.apply);
+  $("snNotRun").textContent = notRun.length ? `Not run by this API: ${periodic.length} periodic-only check(s)` +
+    `${off.length ? `, ${off.length} disabled (${off.map((c) => c.function_name).join(", ")})` : ""}.` : "";
+}
+function snInspect(name) {
+  const r = snRows(SN.run).find((x) => x.name === name); if (!r) return;
+  $("dTitle").textContent = `Sanity error · ${name}`;
+  $("dBody").innerHTML = `<div class="kv"><div>Module</div><div class="mono">${esc(r.module)}</div><div>Type</div><div>${esc(r.type)}</div>
+    <div>Runs on</div><div>${esc(r.execution)}</div><div>Sanity id</div><div>${esc(fmt(r.id))}</div><div>Records</div><div>${r.details.length}</div></div>
+    <div class="dsec">Details returned by the butler</div><div class="json">${esc(JSON.stringify(r.details, null, 2))}</div>`;
+  $("drawer").classList.remove("hidden");
+}
+$("snRun").onclick = snRun;
+$("snIp").addEventListener("keydown", (e) => { if (e.key === "Enter") snRun(); });
+$("snIp").addEventListener("input", () => { $("snIp").classList.remove("invalid"); $("snIpErr").classList.add("hidden"); });
+$("snFilter").onchange = renderSanity;
+$("snQ").oninput = renderSanity;
+$("snSetBase").onclick = () => { if (!SN.run) return; store.set(snKey(SN.run.ip), SN.run); renderSanity(); toast(`Baseline saved for ${SN.run.ip}`, "ok"); };
+$("snClearBase").onclick = () => { if (!SN.run) return; try { localStorage.removeItem(snKey(SN.run.ip)); } catch (e) {} renderSanity(); toast("Baseline cleared"); };
+$("snJson").onclick = () => SN.run && download(`data_sanity_${SN.run.ip.replace(/[:.]/g, "_")}_${stamp()}.json`, JSON.stringify(SN.run, null, 2));

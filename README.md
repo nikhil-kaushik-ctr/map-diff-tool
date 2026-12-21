@@ -109,3 +109,17 @@ It runs the original algorithm and this tool on the same modified copy and print
 - Do the map curl only in **maintenance mode**, with bots stopped. Back up Mnesia and the current map first.
 - Replacements change the live system. After replacing, fetch the current map again and compare. Barcode changes should then be 0.
 - Map shapes supported: multifloor (`[{floor_id, map_values: [...]}]`), flat node lists, and wrapped objects.
+
+## Data sanity check (v1.2)
+
+The "Data sanity check" section runs the butler's own sanity checks, read-only:
+
+- `GET /api/mhs/check_sanity` runs every enabled check marked `bootup` or `always` and returns pass/fail per check.
+  Failing **error** checks return the affected records (click the row to see them).
+  **Warning** checks only return a count.
+- `GET /api/mhs/sanity_checks/all` gives each check's type, schedule and module. Periodic-only and disabled checks are listed as "not run".
+
+Typical use: run it before the map curl and click **Use this run as baseline**, then run it again after the curl and filter by
+"Changed vs baseline". Baselines are saved per butler IP in the browser.
+
+The tool never calls `POST /api/mhs/sanity` (writes reports and sends a notification) or `PUT /api/mhs/update/sanity_check` (changes the check config).

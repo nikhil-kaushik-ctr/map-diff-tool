@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
 LOG_DIR = os.path.join(ROOT, "logs")
 HOST_RE = re.compile(r"^[A-Za-z0-9.\-]+(:\d{1,5})?$")
-TIMEOUT = 60
+TIMEOUT = 120
 
 # read-only butler endpoints searched for entities sitting on a barcode
 ENTITY_SOURCES = {
@@ -126,6 +126,23 @@ class Handler(SimpleHTTPRequestHandler):
                     except ValueError:
                         errors[name] = "response was not JSON"
                 return self._json(200, {"matches": found, "errors": errors})
+            if route == "/api/sanity":
+                # read-only: GET check_sanity (runs bootup + always checks) and the check config list
+                base = butler_base(req.get("butler"))
+                t0 = datetime.datetime.now()
+                status, text = http("GET", base + "/api/mhs/check_sanity")
+                ms = int((datetime.datetime.now() - t0).total_seconds() * 1000)
+                if status != 200:
+                    return self._json(502, {"error": f"check_sanity returned HTTP {status}", "body": text[:500]})
+                result = json.loads(text)
+                cstatus, ctext = http("GET", base + "/api/mhs/sanity_checks/all")
+                try:
+                    config = json.loads(ctext) if cstatus == 200 else []
+                except ValueError:
+                    config = []
+                return self._json(200, {"result": result, "config": config, "duration_ms": ms,
+                                        "source": base + "/api/mhs/check_sanity",
+                                        "config_error": None if cstatus == 200 else f"HTTP {cstatus}"})
             if route == "/api/replace":
                 base = butler_base(req.get("butler"))
                 pairs = [{"old": str(p["old"]), "new": str(p["new"])} for p in req.get("pairs", [])]
